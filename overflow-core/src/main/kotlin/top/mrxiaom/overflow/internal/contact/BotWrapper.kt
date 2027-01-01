@@ -1,5 +1,6 @@
 package top.mrxiaom.overflow.internal.contact
 
+import cn.evolvefield.onebot.client.connection.WSClient
 import cn.evolvefield.onebot.client.core.Bot
 import cn.evolvefield.onebot.sdk.entity.MsgId
 import cn.evolvefield.onebot.sdk.response.contact.LoginInfoResp
@@ -218,8 +219,11 @@ internal class BotWrapper private constructor(
                 supervisorJob.cancel(CancellationException("Bot closed", cause))
             }
         }
-        if (impl.channel.isOpen && !impl.channel.isClosing && !impl.channel.isClosed) {
-            impl.channel.close(CloseFrame.NORMAL, "主动关闭")
+        val channel = impl.channel
+        if (channel is WSClient) {
+            channel.stop()
+        } else if (channel.isOpen) {
+            channel.close(CloseFrame.NORMAL, "主动关闭")
         }
     }
 

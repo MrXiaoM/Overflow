@@ -2,6 +2,7 @@
 
 package top.mrxiaom.overflow.internal.plugin
 
+import cn.evolvefield.onebot.client.connection.WSClient
 import net.mamoe.mirai.Bot
 import net.mamoe.mirai.console.MiraiConsole
 import net.mamoe.mirai.console.MiraiConsoleImplementation
@@ -21,14 +22,12 @@ import net.mamoe.mirai.console.util.renderMUNum
 import net.mamoe.mirai.console.util.renderMemoryUsageNumber
 import net.mamoe.mirai.console.util.sendAnsiMessage
 import net.mamoe.mirai.contact.remarkOrNick
-import org.java_websocket.client.WebSocketClient
 import org.java_websocket.framing.CloseFrame
-import org.java_websocket.server.WebSocketServer
 import top.mrxiaom.overflow.BotBuilder
 import top.mrxiaom.overflow.BuildConstants
 import top.mrxiaom.overflow.contact.RemoteBot.Companion.asRemoteBot
 import top.mrxiaom.overflow.internal.Overflow
-import top.mrxiaom.overflow.internal.asOnebot
+import top.mrxiaom.overflow.internal.contact.BotWrapper
 import top.mrxiaom.overflow.internal.message.OnebotMessages
 import top.mrxiaom.overflow.internal.plugin.OverflowCoreAsPlugin.WebSocketType
 import top.mrxiaom.overflow.internal.plugin.OverflowCoreAsPlugin.oneBotLogger
@@ -68,14 +67,28 @@ internal object BuiltInCommands {
         suspend fun CommandSender.reconnect(
             @Name("QQ号") qq: Long? = null
         ) {
-            if (Bot.instances.isEmpty()) startWithConfig()
-            else Bot.instances.filter { qq == null || it.id == qq }.forEach {
-                when (val channel = it.asOnebot.impl.channel) {
-                    is WebSocketClient -> channel.reconnectBlocking()
-                    is WebSocketServer -> channel.close(CloseFrame.NORMAL, "主动关闭 (重连)")
-                }
+            if (Bot.instances.isEmpty() && qq == null) {
+                startWithConfig()
+                return
             }
-            sendMessage("重新连接执行完成")
+            val bots = Bot.instances.filterIsInstance<BotWrapper>()
+                .filter { qq == null || it.id == qq }
+            if (bots.isEmpty()) {
+                sendMessage("没有找到匹配的 Overflow Bot")
+                return
+            }
+            bots.forEach {
+                val channel = it.impl.channel
+                val result = if (channel is WSClient) {
+                    if (channel.requestReconnect()) "已提交重连请求" else "连接已停止，无法重连"
+                } else if (channel.isOpen) {
+                    channel.close(CloseFrame.NORMAL, "主动关闭 (重连)")
+                    "已断开反向 WebSocket，等待协议端重新连接"
+                } else {
+                    "反向 WebSocket 已断开，等待协议端重新连接"
+                }
+                sendMessage("${it.id}: $result")
+            }
         }
 
         @SubCommand

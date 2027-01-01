@@ -1,7 +1,9 @@
 package cn.evolvefield.onebot.client.connection
 
 import cn.evolvefield.onebot.client.core.Bot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import net.mamoe.mirai.internal.network.components.EventDispatcher
 import top.mrxiaom.overflow.internal.contact.BotWrapper
 import kotlin.time.Duration
@@ -18,18 +20,27 @@ internal class PositiveOneBotProducer(
 ): OneBotProducer {
     override fun invokeOnClose(block: () -> Unit) = TODO("客户端暂不支持断线重连")
 
-    override fun close() = client.close()
+    override fun close() = client.stop()
 
     override fun setBotConsumer(consumer: suspend (Bot) -> Unit) {
         client.botConsumer = consumer
     }
 
     override suspend fun awaitNewBotConnection(duration: Duration): Bot? {
-        return kotlin.runCatching {
-            withTimeout(duration) {
+        var bot: Bot? = null
+        try {
+            bot = withTimeoutOrNull(duration) {
                 if (client.connectSuspend()) client.createBot() else null
             }
-        }.getOrNull()
+            return bot
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            client.logger.error("初始化 OneBot 连接失败", e)
+            return null
+        } finally {
+            if (bot == null) client.stop()
+        }
     }
 }
 
